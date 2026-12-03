@@ -8,6 +8,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -52,6 +53,16 @@ func (d errorNetDial) Dial(network, address string) (net.Conn, error) {
 	return nil, d.err
 }
 
+type dialFunc func(network, address string) (net.Conn, error)
+
+func (d dialFunc) Dial(network, address string) (net.Conn, error) {
+	return d(network, address)
+}
+
+type temporaryDialError struct{ error }
+
+func (temporaryDialError) Temporary() bool { return true }
+
 func TestGetPut(t *testing.T) {
 	cp := newConnPools("", 1)
 	cp.netDialer = mockNetDial{}
@@ -74,6 +85,27 @@ func TestDialSocket(t *testing.T) {
 	if con == nil {
 		t.Error("con==nil")
 	}
+}
+
+func TestDialSocketRetriesTemporaryError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		want := errors.New("socket closed")
+		attempts := 0
+		cp := &connPools{netDialer: dialFunc(func(_, _ string) (net.Conn, error) {
+			attempts++
+			if attempts == 1 {
+				return nil, temporaryDialError{errors.New("socket busy")}
+			}
+			return nil, want
+		})}
+
+		if conn, err := cp.dialSocket(); conn != nil || err != want {
+			t.Fatalf("dialSocket() = (%v, %v), want (nil, %v)", conn, err, want)
+		}
+		if attempts != 2 {
+			t.Fatalf("dial attempts = %d, want 2", attempts)
+		}
+	})
 }
 
 func TestGetReturnsPermanentDialError(t *testing.T) {

@@ -21,7 +21,7 @@ import (
 
 const (
 	// https://man.openbsd.org/ssh_config#IdentityFile
-	defaultIdentityFiles = "~/.ssh/id_dsa,~/.ssh/id_ecdsa,~/.ssh/id_ed25519,~/.ssh/id_rsa"
+	defaultIdentityFiles = "~/.ssh/id_ecdsa,~/.ssh/id_ed25519,~/.ssh/id_rsa"
 	defaultTimeout       = 15 * time.Second
 	paramErrCode         = 2
 )

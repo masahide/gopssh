@@ -7,6 +7,9 @@ and per-target output files. Existing flag-first command lines remain supported.
 Debian packages are built with `dpkg-deb`, which removes the build-time
 dependency on `blakesmith/ar`.
 
+This build uses Go 1.27.4. The updated SSH library drops DSA (`ssh-dss`) support.
+Replace DSA keys with Ed25519, ECDSA, or RSA keys before upgrading.
+
 ### macOS / Linux
 
 ```bash

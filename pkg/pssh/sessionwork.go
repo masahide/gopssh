@@ -79,15 +79,16 @@ func (s *sessionWork) run(ctx context.Context, res *result, session sess) {
 		errChs := []chan error{make(chan error, 1), make(chan error, 1)}
 		go readStream(res.stdout, stdout, errChs[0])
 		go readStream(res.stderr, stderr, errChs[1])
-		waitCh := make(chan error, 1)
+		var waitErr error
+		waitDone := make(chan struct{})
 		go func() {
-			waitCh <- session.Wait()
+			waitErr = session.Wait()
+			close(waitDone)
 		}()
 
-		var waitErr error
 		var interrupted bool
 		select {
-		case waitErr = <-waitCh:
+		case <-waitDone:
 		case outputErr := <-res.stdout.Fatal():
 			interrupted = true
 			res.kind = ResultOutputFailed
@@ -95,7 +96,6 @@ func (s *sessionWork) run(ctx context.Context, res *result, session sess) {
 			if closeErr := session.Close(); closeErr != nil {
 				errs[3].err = errors.Join(errs[3].err, closeErr)
 			}
-			<-waitCh
 		case outputErr := <-res.stderr.Fatal():
 			interrupted = true
 			res.kind = ResultOutputFailed
@@ -103,7 +103,6 @@ func (s *sessionWork) run(ctx context.Context, res *result, session sess) {
 			if closeErr := session.Close(); closeErr != nil {
 				errs[3].err = errors.Join(errs[3].err, closeErr)
 			}
-			<-waitCh
 		case <-ctx.Done():
 			interrupted = true
 			res.kind = ResultCanceled
@@ -111,9 +110,11 @@ func (s *sessionWork) run(ctx context.Context, res *result, session sess) {
 			if closeErr := session.Close(); closeErr != nil {
 				errs[3].err = errors.Join(errs[3].err, closeErr)
 			}
-			<-waitCh
 		}
-		if !interrupted && waitErr != nil {
+		if interrupted {
+			// Wait for the closed session while preserving the original failure.
+			<-waitDone
+		} else if waitErr != nil {
 			if ee, ok := waitErr.(*ssh.ExitError); ok {
 				errs[2].err = ee
 				res.kind = ResultRemoteExit
