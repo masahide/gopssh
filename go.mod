@@ -4,7 +4,6 @@ go 1.26.5
 
 require (
 	github.com/cenkalti/backoff v2.2.1+incompatible
-	github.com/dzeromsk/debpack v0.0.0-20190912160929-4b3d7b5dd69b
 	github.com/fatih/color v1.19.0
 	github.com/google/rpmpack v0.7.1
 	github.com/kelseyhightower/envconfig v1.4.0
@@ -16,7 +15,6 @@ require (
 )
 
 require (
-	github.com/blakesmith/ar v0.0.0-20190502131153-809d4375e1fb // indirect
 	github.com/cavaliergopher/cpio v1.0.1 // indirect
 	github.com/klauspost/compress v1.19.1 // indirect
 	github.com/klauspost/pgzip v1.2.6 // indirect
