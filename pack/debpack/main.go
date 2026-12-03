@@ -1,12 +1,15 @@
 package main
 
 import (
+	"crypto/md5"
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 
-	"github.com/dzeromsk/debpack"
 	"github.com/kelseyhightower/envconfig"
 )
 
@@ -19,51 +22,85 @@ type specification struct {
 	Desc       string `default:"unknown"`
 }
 
+var packageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+$`)
+
 func main() {
 	var s specification
-	err := envconfig.Process("", &s)
-	if err != nil {
-		log.Fatal(err.Error())
-	}
-	r, err := debpack.NewDEB(debpack.DEBMetaData{
-		Name:        s.Name,
-		Version:     s.Version,
-		Arch:        s.Arch,
-		Maintainer:  s.Maintainer,
-		Description: s.Desc,
-	})
-	if err != nil {
+	if err := envconfig.Process("", &s); err != nil {
 		log.Fatal(err)
 	}
-	r.AddFile(
-		debpack.DEBFile{
-			Name:  filepath.Join("/usr/local/bin/", s.Name),
-			Mode:  0755,
-			Body:  file(s.BinPath),
-			Owner: "root",
-			Group: "root",
-		})
-	// https://unix.stackexchange.com/questions/97289/debian-package-naming-convention
-	// package_version_architecture.package-type
-	filename := s.Name + "-" + s.Version + "." + s.Arch + ".deb"
-	file, err := os.OpenFile(filename, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	filename, err := buildPackage(s)
 	if err != nil {
-		log.Fatalf("OpenFile(%s) err: %v", filename, err)
-	}
-	if err := r.Write(file); err != nil {
-		_ = file.Close()
-		log.Fatalf("write failed: %v", err)
-	}
-	if err := file.Close(); err != nil {
-		log.Fatalf("close failed: %v", err)
+		log.Fatal(err)
 	}
 	fmt.Println(filename)
 }
 
-func file(f string) []byte {
-	b, err := os.ReadFile(f)
-	if err != nil {
-		log.Fatalf("ReadFile(%s) err:%s", f, err)
+func buildPackage(s specification) (string, error) {
+	if !packageName.MatchString(s.Name) {
+		return "", fmt.Errorf("invalid Debian package name %q", s.Name)
 	}
-	return b
+	if strings.ContainsAny(s.Version+s.Arch, "/\\") || strings.ContainsAny(s.Version+s.Arch+s.Maintainer+s.Desc, "\r\n\x00") {
+		return "", fmt.Errorf("invalid characters in Debian package metadata")
+	}
+	binary, err := os.ReadFile(s.BinPath)
+	if err != nil {
+		return "", err
+	}
+	workDir, err := os.MkdirTemp("", "gopssh-debpack-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(workDir) }()
+
+	root := filepath.Join(workDir, "root")
+	controlDir := filepath.Join(root, "DEBIAN")
+	installPath := "usr/local/bin/" + s.Name
+	stagedBinary := filepath.Join(root, filepath.FromSlash(installPath))
+	for _, path := range []string{"", "DEBIAN", "usr", "usr/local", "usr/local/bin"} {
+		dir := filepath.Join(root, filepath.FromSlash(path))
+		if err := os.Mkdir(dir, 0755); err != nil {
+			return "", err
+		}
+		if err := os.Chmod(dir, 0755); err != nil {
+			return "", err
+		}
+	}
+	if err := writePackageFile(stagedBinary, binary, 0755); err != nil {
+		return "", err
+	}
+	control := fmt.Sprintf("Package: %s\nVersion: %s\nArchitecture: %s\nInstalled-Size: %d\nMaintainer: %s\nDescription: %s\n",
+		s.Name, s.Version, s.Arch, (len(binary)+1023)/1024, s.Maintainer, s.Desc)
+	if err := writePackageFile(filepath.Join(controlDir, "control"), []byte(control), 0644); err != nil {
+		return "", err
+	}
+	// Debian packages use MD5 for the md5sums control file.
+	checksums := fmt.Sprintf("%x  %s\n", md5.Sum(binary), installPath)
+	if err := writePackageFile(filepath.Join(controlDir, "md5sums"), []byte(checksums), 0644); err != nil {
+		return "", err
+	}
+
+	// Keep the temporary archive next to the final output for an atomic rename.
+	outputDir, err := os.MkdirTemp(".", ".debpack-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(outputDir) }()
+	archive := filepath.Join(outputDir, "package.deb")
+	cmd := exec.Command("dpkg-deb", "--build", "--root-owner-group", "-Zgzip", root, archive)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build Debian package with dpkg-deb: %w\n%s", err, output)
+	}
+	filename := s.Name + "-" + s.Version + "." + s.Arch + ".deb"
+	if err := os.Rename(archive, filename); err != nil {
+		return "", err
+	}
+	return filename, nil
+}
+
+func writePackageFile(path string, content []byte, mode os.FileMode) error {
+	if err := os.WriteFile(path, content, mode); err != nil {
+		return err
+	}
+	return os.Chmod(path, mode)
 }
