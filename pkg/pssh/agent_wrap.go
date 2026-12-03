@@ -1,6 +1,7 @@
 package pssh
 
 import (
+	"context"
 	"crypto"
 	"errors"
 	"fmt"
@@ -8,7 +9,7 @@ import (
 	"net"
 	"sync"
 
-	"github.com/cenkalti/backoff"
+	"github.com/cenkalti/backoff/v7"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )
@@ -80,18 +81,18 @@ func (cp *connPools) Put(ka *keyAgent) {
 
 func (cp *connPools) dialSocket() (net.Conn, error) {
 	// https://stackoverflow.com/questions/30228482/golang-unix-socket-error-dial-resource-temporarily-unavailable
-	var authConn net.Conn
-	err := backoff.Retry(func() error {
-		var err error
-		authConn, err = cp.netDialer.Dial("unix", cp.sockFile)
+	authConn, err := backoff.Retry(context.Background(), func() (net.Conn, error) {
+		conn, err := cp.netDialer.Dial("unix", cp.sockFile)
 		if err != nil {
-			if terr, ok := err.(TemporaryError); ok && terr.Temporary() {
-				return err
+			if temporary, ok := err.(TemporaryError); !ok || !temporary.Temporary() {
+				return conn, backoff.Permanent(err)
 			}
-			return backoff.Permanent(err)
 		}
-		return nil
-	}, backoff.NewExponentialBackOff())
+		return conn, err
+	})
+	if retryErr := backoff.AsRetryError(err); retryErr != nil {
+		return authConn, retryErr.LastErr
+	}
 	return authConn, err
 }
 

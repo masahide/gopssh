@@ -5,7 +5,7 @@ TEST_PATTERN?=.
 TEST_OPTIONS?=
 OS=$(shell uname -s)
 PKG?=./pkg/pssh
-GOLANGCI_LINT_VERSION?=v2.11.0
+GOLANGCI_LINT_VERSION?=v2.15.0
 
 export PATH := ./bin:$(PATH)
 

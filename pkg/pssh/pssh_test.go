@@ -680,7 +680,7 @@ func TestGetIdentFilesAuthMethods(t *testing.T) {
 	if len(f) != 0 {
 		t.Error("len(f)!=0")
 	}
-	f = p.getIdentFileAuthMethods([][]byte{testdata.PEMBytes["dsa"]})
+	f = p.getIdentFileAuthMethods([][]byte{testdata.PEMBytes["ed25519"]})
 	if len(f) != 1 {
 		t.Errorf("len(f)==%d,want=1", len(f))
 	}
@@ -690,7 +690,7 @@ func TestMergeAuthMethods(t *testing.T) {
 	p := &Pssh{Config: &Config{ColorMode: true}}
 	p.Init()
 	p.IdentityFileOnly = false
-	identMethods := p.getIdentFileAuthMethods([][]byte{testdata.PEMBytes["dsa"]})
+	identMethods := p.getIdentFileAuthMethods([][]byte{testdata.PEMBytes["ed25519"]})
 	f := p.mergeAuthMethods(identMethods)
 	if len(f) != 1 {
 		t.Errorf("len(f)==%d,want=1", len(f))

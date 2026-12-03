@@ -185,6 +185,8 @@ syntax or configuration errors, 130 for SIGINT, and 143 for SIGTERM. The
 
 Authentication normally tries the SSH Agent first, then explicitly configured
 identity files, then the default identity files when none were specified.
+The SSH library has removed DSA (`ssh-dss`) support. Replace DSA keys with
+Ed25519, ECDSA, or RSA keys.
 `--identities-only` disables the SSH Agent. known_hosts verification is enabled
 by default. `--insecure-ignore-host-key` is dangerous because it permits
 man-in-the-middle attacks; use it only when you can verify the target host key
